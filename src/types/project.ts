@@ -235,6 +235,8 @@ export interface CableCalcInput {
   groundOverride?: OverrideField<number>;
   /** Override effective conductor count per run (e.g., 6 for Star-Delta branch) */
   conductorsPerRun?: number;
+  /** Optional custom voltage drop factor (e.g., 2 for Star-Delta 6-wire loop) */
+  vdFactorOverride?: number;
   /** Optional custom description suffix */
   customPrefix?: string;
 }

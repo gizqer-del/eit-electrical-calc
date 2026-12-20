@@ -29,6 +29,7 @@ import {
 import { Card } from '../common/Card';
 import { StatusBadge } from '../common/StatusBadge';
 import { OverrideControl } from '../common/OverrideControl';
+import { IssueBanner } from '../common/IssueBanner';
 
 function getRacewayOptions(racewayType: RacewayType): Array<{ value: string; label: string }> {
   if (racewayType === 'WIREWAY') {
@@ -482,6 +483,13 @@ export function McpPumpsView() {
             onChange={(next) => updateActiveMcp((m) => ({ ...m, feederCableOverride: next }))}
           />
           <OverrideControl
+            label="เส้นขนานสายป้อน"
+            field={activeMcp.feederParallelOverride}
+            autoValue={activeMcpSol.feederCable.autoParallelRuns}
+            options={parallelOptions}
+            onChange={(next) => updateActiveMcp((m) => ({ ...m, feederParallelOverride: next }))}
+          />
+          <OverrideControl
             label="ขนาดท่อ/รางป้อน"
             field={activeMcp.feederRacewayOverride}
             autoValue={activeMcpSol.feederRaceway.autoSize}
@@ -489,6 +497,12 @@ export function McpPumpsView() {
             onChange={(next) => updateActiveMcp((m) => ({ ...m, feederRacewayOverride: next }))}
           />
         </div>
+
+        <IssueBanner
+          issues={activeMcpSol.issues.filter(
+            (i) => !activeMcpSol.pumps.some((p) => p.issues.some((pi) => pi.id === i.id))
+          )}
+        />
 
         {/* Live MCP Engineering Summary Strip */}
         <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs sm:grid-cols-3 lg:grid-cols-6 tabular-nums">
@@ -965,6 +979,80 @@ export function McpPumpsView() {
                       )}
                     </div>
                   </div>
+
+                  {/* Starter-specific Options Row */}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-4 text-[11px] text-slate-700">
+                    {(pump.starterType === 'SOFT_STARTER' || pump.starterType === 'VFD_VSD') && (
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(pump.heavyDutyStart)}
+                          onChange={(e) =>
+                            updatePump(pump.id, (p) => ({ ...p, heavyDutyStart: e.target.checked }))
+                          }
+                        />
+                        Heavy Duty Start (เผื่อพิกัดอุปกรณ์)
+                      </label>
+                    )}
+                    {pump.starterType === 'SOFT_STARTER' && (
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(pump.includeBypassContactor)}
+                          onChange={(e) =>
+                            updatePump(pump.id, (p) => ({
+                              ...p,
+                              includeBypassContactor: e.target.checked,
+                            }))
+                          }
+                        />
+                        ติดตั้ง Bypass Contactor
+                      </label>
+                    )}
+                    {pump.starterType === 'VFD_VSD' && (
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={pump.includeLineReactor ?? true}
+                          onChange={(e) =>
+                            updatePump(pump.id, (p) => ({
+                              ...p,
+                              includeLineReactor: e.target.checked,
+                            }))
+                          }
+                        />
+                        แนะนำ 3–5% AC Line Reactor
+                      </label>
+                    )}
+                    <label className="inline-flex items-center gap-1.5">
+                      <span>กลุ่มวงจร Cg:</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={12}
+                        value={pump.groupingCount}
+                        onChange={(e) =>
+                          updatePump(pump.id, (p) => ({
+                            ...p,
+                            groupingCount: Math.max(1, Number(e.target.value) || 1),
+                          }))
+                        }
+                        className="w-12 rounded border border-slate-300 bg-white px-1 py-0.5 text-xs tabular-nums"
+                      />
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={pump.spacedOnTray}
+                        onChange={(e) =>
+                          updatePump(pump.id, (p) => ({ ...p, spacedOnTray: e.target.checked }))
+                        }
+                      />
+                      วางเว้นระยะบนราง (Cg=1.0)
+                    </label>
+                  </div>
+
+                  <IssueBanner issues={pSol.issues} />
                 </div>
               );
             })}

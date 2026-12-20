@@ -1,10 +1,17 @@
 import type {
   ComplianceIssue,
+  ComplianceStatus,
   MasterCableRow,
   ProjectSolution,
   ProjectState,
   UpstreamImpedanceContext,
 } from '../types/project';
+
+function combineStatus(a: ComplianceStatus, b: ComplianceStatus): ComplianceStatus {
+  if (a === 'fail' || b === 'fail') return 'fail';
+  if (a === 'warn' || b === 'warn') return 'warn';
+  return 'pass';
+}
 import { INSTALLATION_GROUP_LABELS } from './eitTables';
 import { calculateLightingProject } from './lighting';
 import { calculateMcp } from './mcp';
@@ -129,7 +136,7 @@ export function solveProject(project: ProjectState): ProjectSolution {
     fillPercent: mdb.incomingRaceway.fillPercent,
     vdPercent: mdb.incomingCable.vdPercent,
     eitRef: mdb.incomingCable.eitRef,
-    status: mdb.incomingCable.status === 'fail' || mdb.incomingRaceway.status === 'fail' ? 'fail' : mdb.incomingCable.status,
+    status: combineStatus(mdb.incomingCable.status, mdb.incomingRaceway.status),
   });
 
   // 2. Capacitor Bank Feeder (if enabled and > 0 kVAR)
@@ -179,7 +186,7 @@ export function solveProject(project: ProjectState): ProjectSolution {
       fillPercent: mcp.feederRaceway.fillPercent,
       vdPercent: mcp.feederCable.vdPercent,
       eitRef: mcp.feederCable.eitRef,
-      status: mcp.feederCable.status === 'fail' || mcp.feederRaceway.status === 'fail' ? 'fail' : mcp.feederCable.status,
+      status: combineStatus(mcp.feederCable.status, mcp.feederRaceway.status),
     });
 
     for (let j = 0; j < mcp.pumps.length; j++) {

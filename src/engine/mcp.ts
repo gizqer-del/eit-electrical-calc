@@ -104,13 +104,12 @@ export function calculateMcp(
       ? largestDutyBreakerA + sumOtherDutyA + auxCurrentA
       : Math.max(16, 1.25 * auxCurrentA);
 
-  // Select standard MCCB AT >= eitDesignAmpacityA and <= eitMaxMainBreakerA (if possible)
+  // Select standard MCCB AT >= eitDesignAmpacityA and <= eitMaxMainBreakerA (if possible, never below eitDesignAmpacityA)
   let autoMainBreakerAT = selectNextStandardBreakerAT(Math.max(16, eitDesignAmpacityA));
   if (autoMainBreakerAT > eitMaxMainBreakerA && largestDutyBreakerA > 0) {
-    // Try largest standard breaker <= eitMaxMainBreakerA that is still >= runningCurrentA
     const belowMax = [...STANDARD_BREAKER_AT]
       .reverse()
-      .find((at) => at <= eitMaxMainBreakerA && at >= eitDesignAmpacityA * 0.95);
+      .find((at) => at <= eitMaxMainBreakerA && at >= eitDesignAmpacityA);
     if (belowMax) autoMainBreakerAT = belowMax;
   }
 
@@ -176,14 +175,20 @@ export function calculateMcp(
   });
   issues.push(...feederCable.issues);
 
-  // MCP Feeder Raceway
+  // MCP Feeder Raceway (per conduit when parallel conduits used; combined on shared Tray/Wireway)
   const effectiveFeederCore = mcp.feederCableType === 'IEC01_THW' ? '1C' : mcp.feederCoreConfig;
+  const isFeederConduit =
+    mcp.feederRacewayType === 'PVC' ||
+    mcp.feederRacewayType === 'EMT' ||
+    mcp.feederRacewayType === 'IMC' ||
+    mcp.feederRacewayType === 'RSC';
+  const runsPerRaceway = isFeederConduit ? 1 : feederCable.parallelRuns;
   const feederWires: WireSpecItem[] = [
     {
       cableType: mcp.feederCableType,
       coreConfig: effectiveFeederCore,
       sizeMm2: feederCable.sizeMm2,
-      count: effectiveFeederCore === '1C' ? 4 * feederCable.parallelRuns : feederCable.parallelRuns,
+      count: effectiveFeederCore === '1C' ? 4 * runsPerRaceway : runsPerRaceway,
     },
     {
       cableType: 'IEC01_THW',
@@ -197,6 +202,7 @@ export function calculateMcp(
     scope: `Feeder MDB → ${mcp.tag}`,
     racewayType: mcp.feederRacewayType,
     wires: feederWires,
+    parallelConduits: isFeederConduit ? feederCable.parallelRuns : 1,
     spaced: mcp.feederSpacedOnTray,
     sizeOverride: mcp.feederRacewayOverride,
   });

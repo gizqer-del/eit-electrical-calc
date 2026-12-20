@@ -22,11 +22,11 @@ describe('EIT 2564 Lookup Tables', () => {
     expect(STANDARD_WIRE_SIZES[STANDARD_WIRE_SIZES.length - 1]).toBe(500);
   });
 
-  it('returns valid EIT 2564 Table 5-20 ampacity for IEC01_THW 1C in GROUP_2', () => {
+  it('returns valid EIT 2564 Table 5-20 ampacity for IEC01_THW 1C in GROUP_2 (3-cond 40C)', () => {
     const res = getCableAmpacity('IEC01_THW', '1C', 'GROUP_2', 16);
     expect(res.ampacity).not.toBeNull();
-    expect(res.ampacity!).toBeGreaterThanOrEqual(65);
-    expect(res.ampacity!).toBeLessThanOrEqual(78);
+    expect(res.ampacity!).toBeGreaterThanOrEqual(56);
+    expect(res.ampacity!).toBeLessThanOrEqual(61);
     expect(res.eitTableRef).toContain('5-20');
   });
 

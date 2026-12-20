@@ -4,6 +4,7 @@ import { STANDARD_TX_KVA } from '../../engine/eitTables';
 import { Card } from '../common/Card';
 import { StatusBadge } from '../common/StatusBadge';
 import { OverrideControl } from '../common/OverrideControl';
+import { IssueBanner } from '../common/IssueBanner';
 
 export function TransformerCapIscView() {
   const { project, solution, updateProject } = useProject();
@@ -195,6 +196,7 @@ export function TransformerCapIscView() {
                 </div>
               </div>
             </div>
+            <IssueBanner issues={txSol.issues} />
           </>
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 rounded-lg border border-sky-200 bg-sky-50/40 p-4">
@@ -431,6 +433,7 @@ export function TransformerCapIscView() {
             <p className="mt-0.5">{capSol.detunedReactorNote}</p>
           </div>
         </div>
+        <IssueBanner issues={capSol.issues} />
       </Card>
     </div>
   );

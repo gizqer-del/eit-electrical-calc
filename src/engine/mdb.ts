@@ -135,6 +135,9 @@ export function calculateMdb(input: MdbCalcInput): MdbCalcResult {
   let l1A = 0;
   let l2A = 0;
   let l3A = 0;
+  let l1SinglePhaseA = 0;
+  let l2SinglePhaseA = 0;
+  let l3SinglePhaseA = 0;
 
   // Track single largest duty motor across the whole MDB for EIT Ch. 6 feeder margin
   let largestMotorDutyA = 0;
@@ -177,10 +180,13 @@ export function calculateMdb(input: MdbCalcInput): MdbCalcResult {
       sumOtherBalancedA += f.demandCurrentA;
     } else if (f.phase === 'L1') {
       l1A += f.demandCurrentA;
+      l1SinglePhaseA += f.demandCurrentA;
     } else if (f.phase === 'L2') {
       l2A += f.demandCurrentA;
+      l2SinglePhaseA += f.demandCurrentA;
     } else if (f.phase === 'L3') {
       l3A += f.demandCurrentA;
+      l3SinglePhaseA += f.demandCurrentA;
     }
   }
 
@@ -217,9 +223,13 @@ export function calculateMdb(input: MdbCalcInput): MdbCalcResult {
   // evaluated BEFORE Cap Bank reduction (fail-safe if Cap Bank trips/offline)
   const effectiveLoadA = Math.max(demandCurrentA, maxPhaseCurrentA);
 
+  const worstSinglePhaseA = Math.max(l1SinglePhaseA, l2SinglePhaseA, l3SinglePhaseA);
   const eitMultiMotorDesignA =
     largestMotorDutyA > 0
-      ? 1.25 * largestMotorDutyA + Math.max(0, sumAllMotorDutyA - largestMotorDutyA) + sumOtherBalancedA
+      ? 1.25 * largestMotorDutyA +
+        Math.max(0, sumAllMotorDutyA - largestMotorDutyA) +
+        sumOtherBalancedA +
+        worstSinglePhaseA
       : effectiveLoadA * 1.25;
 
   const spareFactor = 1 + Math.max(0, mdb.futureSparePercent) / 100;
@@ -284,15 +294,18 @@ export function calculateMdb(input: MdbCalcInput): MdbCalcResult {
 
   const effectiveIncCore =
     mdb.incomingCableType === 'IEC01_THW' ? '1C' : mdb.incomingCoreConfig;
+  const isIncConduit =
+    mdb.incomingRacewayType === 'PVC' ||
+    mdb.incomingRacewayType === 'EMT' ||
+    mdb.incomingRacewayType === 'IMC' ||
+    mdb.incomingRacewayType === 'RSC';
+  const incRunsInRaceway = isIncConduit ? 1 : incomingCable.parallelRuns;
   const incWires: WireSpecItem[] = [
     {
       cableType: mdb.incomingCableType,
       coreConfig: effectiveIncCore,
       sizeMm2: incomingCable.sizeMm2,
-      count:
-        effectiveIncCore === '1C'
-          ? 4 * incomingCable.parallelRuns
-          : incomingCable.parallelRuns,
+      count: effectiveIncCore === '1C' ? 4 * incRunsInRaceway : incRunsInRaceway,
     },
     {
       cableType: 'IEC01_THW',
@@ -306,6 +319,7 @@ export function calculateMdb(input: MdbCalcInput): MdbCalcResult {
     scope: `สายเมนเข้า ${mdb.tag}`,
     racewayType: mdb.incomingRacewayType,
     wires: incWires,
+    parallelConduits: isIncConduit ? incomingCable.parallelRuns : 1,
     spaced: mdb.incomingSpacedOnTray,
     sizeOverride: mdb.incomingRacewayOverride,
   });

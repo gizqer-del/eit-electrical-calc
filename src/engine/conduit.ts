@@ -49,6 +49,7 @@ export interface ConduitCalcInput {
   scope: string;
   conduitType: ConduitType;
   wires: WireSpecItem[];
+  parallelConduits?: number;
   sizeOverride?: OverrideField<string>;
 }
 
@@ -56,6 +57,7 @@ export function calculateConduit(input: ConduitCalcInput): RacewayCalcResult {
   const issues: ComplianceIssue[] = [];
   const catalog = CONDUIT_CATALOG[input.conduitType];
   const { totalWireCount, totalWireAreaMm2 } = calcTotalWiresStats(input.wires);
+  const parallelConduits = Math.max(1, Math.round(input.parallelConduits ?? 1));
 
   const maxAllowedFillPercent =
     totalWireCount <= 1 ? 53 : totalWireCount === 2 ? 31 : 40;
@@ -89,6 +91,12 @@ export function calculateConduit(input: ConduitCalcInput): RacewayCalcResult {
     });
   }
 
+  const baseLabel = `${input.conduitType} ${chosenItem.tradeSize}`;
+  const displayText =
+    parallelConduits > 1
+      ? `${parallelConduits} x (${baseLabel}) (${fillPercent}%)`
+      : `${baseLabel} (${fillPercent}%)`;
+
   return {
     racewayType: input.conduitType,
     recommendedSize: chosenItem.tradeSize,
@@ -98,8 +106,11 @@ export function calculateConduit(input: ConduitCalcInput): RacewayCalcResult {
     totalWireAreaMm2,
     internalAreaMm2: chosenItem.internalAreaMm2,
     totalWireCount,
-    displayText: `${input.conduitType} ${chosenItem.tradeSize} (${fillPercent}%)`,
-    eitRef: 'วสท. 2564 ตารางท่อร้อยสาย (Fill ≤ 40%/31%/53%)',
+    displayText,
+    eitRef:
+      parallelConduits > 1
+        ? `วสท. 2564 ท่อร้อยสายขนาน ${parallelConduits} ท่อ (สายดินแยกครบทุกท่อ, Fill ≤ ${maxAllowedFillPercent}%)`
+        : 'วสท. 2564 ตารางท่อร้อยสาย (Fill ≤ 40%/31%/53%)',
     status: worstStatus(issues),
     issues,
   };
@@ -241,6 +252,7 @@ export function calculateRaceway(input: {
   scope: string;
   racewayType: RacewayType;
   wires: WireSpecItem[];
+  parallelConduits?: number;
   spaced?: boolean;
   sparePercent?: number;
   sizeOverride?: OverrideField<string>;
@@ -265,6 +277,7 @@ export function calculateRaceway(input: {
     scope: input.scope,
     conduitType: input.racewayType,
     wires: input.wires,
+    parallelConduits: input.parallelConduits,
     sizeOverride: input.sizeOverride,
   });
 }

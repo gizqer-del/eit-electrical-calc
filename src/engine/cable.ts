@@ -80,6 +80,7 @@ export function computeVoltageDrop(params: {
   parallelRuns: number;
   voltageLL: number;
   voltageLN: number;
+  vdFactorOverride?: number;
 }): { vdVolts: number; vdPercent: number } {
   const {
     phase,
@@ -91,6 +92,7 @@ export function computeVoltageDrop(params: {
     parallelRuns,
     voltageLL,
     voltageLN,
+    vdFactorOverride,
   } = params;
 
   if (loadCurrentA <= 0 || lengthM <= 0) {
@@ -102,7 +104,7 @@ export function computeVoltageDrop(params: {
   const lengthKm = lengthM / 1000;
   const runs = Math.max(1, parallelRuns);
 
-  const factor = phase === '3P' ? Math.sqrt(3) : 2;
+  const factor = vdFactorOverride ?? (phase === '3P' ? Math.sqrt(3) : 2);
   const vBase = phase === '3P' ? voltageLL : voltageLN;
   const vdVolts = (factor * loadCurrentA * lengthKm * (rOhmPerKm * pf + xOhmPerKm * sinPhi)) / runs;
   const vdPercent = vBase > 0 ? (vdVolts / vBase) * 100 : 0;
@@ -154,6 +156,7 @@ export function calculateCable(input: CableCalcInput): CableCalcResult {
       parallelRuns: fallbackRuns,
       voltageLL: input.voltageLL,
       voltageLN: input.voltageLN,
+      vdFactorOverride: input.vdFactorOverride,
     });
 
     return {
@@ -256,6 +259,7 @@ export function calculateCable(input: CableCalcInput): CableCalcResult {
           parallelRuns: runs,
           voltageLL: input.voltageLL,
           voltageLN: input.voltageLN,
+          vdFactorOverride: input.vdFactorOverride,
         });
         if (vd.vdPercent <= input.maxVdPercent) {
           autoRunsFinal = runs;
@@ -306,6 +310,7 @@ export function calculateCable(input: CableCalcInput): CableCalcResult {
     parallelRuns,
     voltageLL: input.voltageLL,
     voltageLN: input.voltageLN,
+    vdFactorOverride: input.vdFactorOverride,
   });
 
   // Validate EIT 2564 compliance on final selected size (including manual overrides)

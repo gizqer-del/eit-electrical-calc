@@ -4,6 +4,7 @@ import { LIGHTING_PRESETS } from '../../engine/eitTables';
 import { autoField, type LightingRoomInput } from '../../types/project';
 import { Card } from '../common/Card';
 import { StatusBadge } from '../common/StatusBadge';
+import { IssueBanner } from '../common/IssueBanner';
 
 export function LightingView() {
   const { project, solution, updateProject } = useProject();
@@ -275,6 +276,7 @@ export function LightingView() {
                     </span>
                     <span>กำลังรวม: <strong>{rSol.totalWatts} W</strong> ({rSol.lpdWPerM2} W/m²)</span>
                   </div>
+                  <IssueBanner issues={rSol.issues} />
                 </div>
               );
             })}

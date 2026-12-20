@@ -35,12 +35,28 @@ interface ProjectContextValue {
 
 const ProjectContext = createContext<ProjectContextValue | null>(null);
 
+function isValidProjectState(obj: unknown): obj is ProjectState {
+  if (!obj || typeof obj !== 'object') return false;
+  const p = obj as Partial<ProjectState>;
+  if (p.schemaVersion !== 1) return false;
+  if (!p.meta || typeof p.meta !== 'object') return false;
+  if (!p.system || typeof p.system !== 'object' || !(p.system.voltageLL > 0)) return false;
+  if (!p.source || typeof p.source !== 'object') return false;
+  if (!p.capacitor || typeof p.capacitor !== 'object') return false;
+  if (!p.mdb || typeof p.mdb !== 'object' || !Array.isArray(p.mdb.additionalFeeders)) return false;
+  if (!Array.isArray(p.mcps)) return false;
+  if (!Array.isArray(p.lightingRooms)) return false;
+  return true;
+}
+
 function loadInitialProject(): ProjectState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const parsed = JSON.parse(raw) as ProjectState;
-      if (parsed && parsed.schemaVersion === 1 && parsed.mdb && Array.isArray(parsed.mcps)) {
+      const parsed: unknown = JSON.parse(raw);
+      if (isValidProjectState(parsed)) {
+        // Dry-run solve to guarantee saved state doesn't crash on load
+        solveProject(parsed);
         return parsed;
       }
     }
@@ -100,16 +116,21 @@ export function ProjectProvider({ children }: { children: React.ReactNode }) {
 
   const importProjectJson = (jsonText: string): { ok: boolean; error?: string } => {
     try {
-      const parsed = JSON.parse(jsonText) as ProjectState;
-      if (!parsed || parsed.schemaVersion !== 1 || !parsed.mdb || !Array.isArray(parsed.mcps)) {
-        return { ok: false, error: 'รูปแบบไฟล์โปรเจกต์ไม่ถูกต้อง (ต้องเป็นไฟล์ .eit.json เวอร์ชัน 1)' };
+      const parsed: unknown = JSON.parse(jsonText);
+      if (!isValidProjectState(parsed)) {
+        return {
+          ok: false,
+          error: 'โครงสร้างไฟล์โปรเจกต์ไม่ครบถ้วนหรือไม่ถูกต้อง (ต้องเป็นไฟล์ .eit.json เวอร์ชัน 1)',
+        };
       }
+      // Dry-run solver before committing state so malformed nested entries cannot crash the UI
+      solveProject(parsed);
       setProject(parsed);
       setSelectedMcpId(parsed.mcps[0]?.id ?? '');
       setActiveTab('overview');
       return { ok: true };
     } catch {
-      return { ok: false, error: 'ไม่สามารถอ่านไฟล์ JSON ได้ กรุณาตรวจสอบไฟล์อีกครั้ง' };
+      return { ok: false, error: 'ไม่สามารถอ่านหรือประมวลผลไฟล์ JSON ได้ กรุณาตรวจสอบไฟล์อีกครั้ง' };
     }
   };
 

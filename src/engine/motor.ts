@@ -102,16 +102,26 @@ export function calculatePumpMotor(
   const isVfd = pump.starterType === 'VFD_VSD';
   const isStarDelta = pump.starterType === 'STAR_DELTA';
 
-  // Engineering Call: VFD line-side displacement PF (~0.95) & input current (~1.08 * FLA)
+  // Engineering Call: VFD line-side displacement PF (~0.95) & harmonic RMS input current (~1.08 * FLA)
+  // Real power for VFD is shaft kW / (motorEff * vfdEff) so harmonic distortion doesn't inflate kW.
   const effectiveLinePf = isVfd ? 0.95 : motorPf;
   const lineInputCurrentA = Number((isVfd ? flaA * 1.08 : flaA).toFixed(2));
 
-  // Electrical power seen at MCP busbar per running pump
-  const unitInputKva = Number(((Math.sqrt(3) * sys.voltageLL * lineInputCurrentA) / 1000).toFixed(2));
-  const unitInputKw = Number((unitInputKva * effectiveLinePf).toFixed(2));
-  const unitInputKvar = Number(
-    (unitInputKva * Math.sqrt(Math.max(0, 1 - effectiveLinePf * effectiveLinePf))).toFixed(2)
-  );
+  let unitInputKw: number;
+  let unitInputKvar: number;
+  let unitInputKva: number;
+  if (isVfd) {
+    const vfdEff = 0.97;
+    unitInputKw = Number((pump.ratedKw > 0 ? pump.ratedKw / (eff * vfdEff) : 0).toFixed(2));
+    unitInputKvar = Number((unitInputKw * Math.tan(Math.acos(effectiveLinePf))).toFixed(2));
+    unitInputKva = Number(Math.sqrt(unitInputKw * unitInputKw + unitInputKvar * unitInputKvar).toFixed(2));
+  } else {
+    unitInputKva = Number(((Math.sqrt(3) * sys.voltageLL * lineInputCurrentA) / 1000).toFixed(2));
+    unitInputKw = Number((unitInputKva * effectiveLinePf).toFixed(2));
+    unitInputKvar = Number(
+      (unitInputKva * Math.sqrt(Math.max(0, 1 - effectiveLinePf * effectiveLinePf))).toFixed(2)
+    );
+  }
 
   const dutyTotalKw = Number((unitInputKw * dutyQty).toFixed(2));
   const dutyTotalKvar = Number((unitInputKvar * dutyQty).toFixed(2));
@@ -233,12 +243,14 @@ export function calculatePumpMotor(
       ? sys.ambientGroundC
       : sys.ambientAirC;
 
-  // For Star-Delta: 6 phase conductors carrying 0.58*FLA each, grouped as at least 2 circuits in same conduit
-  const branchLoadCurrentA = isStarDelta ? Number((flaA * 0.58).toFixed(2)) : flaA;
+  // For Star-Delta: 6 phase conductors carrying FLA/sqrt(3) each, grouped as at least 2 circuits in same conduit.
+  // Two leads (U1, U2) are in series across V_LL, so exact running VD factor is 2 * (FLA/sqrt(3)) = 1.155 * FLA.
+  const branchLoadCurrentA = isStarDelta ? Number((flaA / Math.sqrt(3)).toFixed(2)) : flaA;
   const branchDesignCurrentA = Number((1.25 * branchLoadCurrentA).toFixed(2));
   const effectiveGroupingCount = isStarDelta
     ? Math.max(2, pump.groupingCount * 2)
     : Math.max(1, pump.groupingCount);
+  const effectiveCore = pump.cableType === 'IEC01_THW' ? '1C' : pump.coreConfig;
 
   const fieldCable = calculateCable({
     scope,
@@ -252,7 +264,7 @@ export function calculatePumpMotor(
     powerFactor: motorPf,
     lengthM: pump.cableLengthM,
     cableType: pump.cableType,
-    coreConfig: isStarDelta && pump.coreConfig === '4C' ? '3C' : pump.coreConfig,
+    coreConfig: isStarDelta && effectiveCore === '4C' ? '3C' : effectiveCore,
     group: pump.group,
     ambientC,
     groupingCount: effectiveGroupingCount,
@@ -262,16 +274,17 @@ export function calculatePumpMotor(
     parallelOverride: pump.parallelOverride,
     groundOverride: pump.groundOverride,
     conductorsPerRun: isStarDelta ? 6 : 3,
+    vdFactorOverride: isStarDelta ? 2 : undefined,
     customPrefix:
-      isStarDelta && pump.coreConfig === '1C'
+      isStarDelta && effectiveCore === '1C'
         ? '6-1C x'
-        : isStarDelta && pump.coreConfig !== '1C'
+        : isStarDelta && effectiveCore !== '1C'
           ? '2-(1-3C x'
           : undefined,
   });
 
   // Fix clean closing paren if customPrefix was 2-(1-3C x
-  if (isStarDelta && pump.coreConfig !== '1C') {
+  if (isStarDelta && effectiveCore !== '1C') {
     const typeLabel =
       pump.cableType === 'CV_XLPE' ? 'CV (XLPE)' : pump.cableType === 'NYY' ? 'NYY' : 'IEC 01 (THW)';
     const runMult = fieldCable.parallelRuns > 1 ? `${fieldCable.parallelRuns * 2}` : '2';
@@ -280,23 +293,28 @@ export function calculatePumpMotor(
 
   issues.push(...fieldCable.issues);
 
-  // Field raceway sizing (per pump run)
+  // Field raceway sizing (per conduit when parallel conduits used; combined on shared Tray/Wireway)
+  const isConduitRaceway =
+    pump.racewayType === 'PVC' ||
+    pump.racewayType === 'EMT' ||
+    pump.racewayType === 'IMC' ||
+    pump.racewayType === 'RSC';
+  const runsInOneRaceway = isConduitRaceway ? 1 : fieldCable.parallelRuns;
   const wiresForRaceway: WireSpecItem[] = [];
-  const effectiveCore = pump.cableType === 'IEC01_THW' ? '1C' : pump.coreConfig;
   if (isStarDelta) {
     if (effectiveCore === '1C') {
       wiresForRaceway.push({
         cableType: pump.cableType,
         coreConfig: '1C',
         sizeMm2: fieldCable.sizeMm2,
-        count: 6 * fieldCable.parallelRuns,
+        count: 6 * runsInOneRaceway,
       });
     } else {
       wiresForRaceway.push({
         cableType: pump.cableType,
         coreConfig: '3C',
         sizeMm2: fieldCable.sizeMm2,
-        count: 2 * fieldCable.parallelRuns,
+        count: 2 * runsInOneRaceway,
       });
     }
   } else {
@@ -305,18 +323,18 @@ export function calculatePumpMotor(
         cableType: pump.cableType,
         coreConfig: '1C',
         sizeMm2: fieldCable.sizeMm2,
-        count: 3 * fieldCable.parallelRuns,
+        count: 3 * runsInOneRaceway,
       });
     } else {
       wiresForRaceway.push({
         cableType: pump.cableType,
         coreConfig: effectiveCore,
         sizeMm2: fieldCable.sizeMm2,
-        count: fieldCable.parallelRuns,
+        count: runsInOneRaceway,
       });
     }
   }
-  // Separate Equipment Grounding Conductor
+  // Separate Equipment Grounding Conductor (1 full EGC per conduit per EIT Ch. 4)
   wiresForRaceway.push({
     cableType: 'IEC01_THW',
     coreConfig: '1C',
@@ -328,6 +346,7 @@ export function calculatePumpMotor(
     scope,
     racewayType: pump.racewayType,
     wires: wiresForRaceway,
+    parallelConduits: isConduitRaceway ? fieldCable.parallelRuns : 1,
     spaced: pump.spacedOnTray,
     sizeOverride: pump.racewayOverride,
   });

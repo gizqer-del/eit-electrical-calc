@@ -22,6 +22,7 @@ import {
 import { Card } from '../common/Card';
 import { StatusBadge } from '../common/StatusBadge';
 import { OverrideControl } from '../common/OverrideControl';
+import { IssueBanner } from '../common/IssueBanner';
 
 function getRacewayOptions(racewayType: RacewayType): Array<{ value: string; label: string }> {
   if (racewayType === 'WIREWAY') return WIREWAY_CATALOG.map((w) => ({ value: w.spec, label: w.spec }));
@@ -272,6 +273,8 @@ export function MdbBusbarView() {
             }
           />
         </div>
+
+        <IssueBanner issues={mdbSol.issues} />
 
         {/* Summary & Busbar Visual Cards */}
         <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">

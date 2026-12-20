@@ -172,7 +172,6 @@ export async function buildExcelWorkbook(
         const pIn = mcpIn.pumps[pIdx];
         const row = wsMcp.getRow(rMcp);
         const isVfd = p.starterBom.starterType === 'VFD_VSD';
-        const linePf = p.effectiveLinePf;
 
         row.getCell(1).value = p.tag;
         row.getCell(2).value = p.name;
@@ -184,33 +183,47 @@ export async function buildExcelWorkbook(
         row.getCell(8).value = p.dutyQty;
 
         if (isFormula) {
-          // I9: FLA = (D*1000)/(SQRT(3)*$B$2*E*F)
-          row.getCell(9).value = {
-            formula: `IF(E${rMcp}*F${rMcp}=0,0,(D${rMcp}*1000)/(SQRT(3)*$B$2*E${rMcp}*F${rMcp}))`,
-            result: p.flaA,
-          };
-          // J10: Line Input Current (1.08*FLA for VFD else FLA)
+          // I: FLA (formula if calculated, exact value if eit_table or manual)
+          row.getCell(9).value =
+            pIn.flaSource === 'calculated'
+              ? {
+                  formula: `IF(E${rMcp}*F${rMcp}=0,0,(D${rMcp}*1000)/(SQRT(3)*$B$2*E${rMcp}*F${rMcp}))`,
+                  result: p.flaA,
+                }
+              : p.flaA;
+          // J: Line Input Current (1.08*FLA for VFD else FLA)
           row.getCell(10).value = {
             formula: isVfd ? `I${rMcp}*1.08` : `I${rMcp}`,
             result: p.lineInputCurrentA,
           };
-          // K11: Duty kW = SQRT(3)*$B$2*J*H*linePf/1000
-          row.getCell(11).value = {
-            formula: `(SQRT(3)*$B$2*J${rMcp}*H${rMcp}*${linePf})/1000`,
-            result: p.dutyTotalKw,
-          };
-          // L12: Duty kVAR
-          const sinVal = Number(Math.sqrt(Math.max(0, 1 - linePf * linePf)).toFixed(4));
-          row.getCell(12).value = {
-            formula: `(SQRT(3)*$B$2*J${rMcp}*H${rMcp}*${sinVal})/1000`,
-            result: p.dutyTotalKvar,
-          };
-          // M13: Duty kVA
+          if (isVfd) {
+            // VFD real power = shaft kW / (motorEff * 0.97) * dutyQty; reactive at line displacement PF 0.95
+            const tanVfd = Number(Math.tan(Math.acos(0.95)).toFixed(4));
+            row.getCell(11).value = {
+              formula: `IF(E${rMcp}=0,0,(D${rMcp}*H${rMcp})/(E${rMcp}*0.97))`,
+              result: p.dutyTotalKw,
+            };
+            row.getCell(12).value = {
+              formula: `K${rMcp}*${tanVfd}`,
+              result: p.dutyTotalKvar,
+            };
+          } else {
+            // Dynamic PF cell reference F{rMcp}
+            row.getCell(11).value = {
+              formula: `(SQRT(3)*$B$2*J${rMcp}*H${rMcp}*F${rMcp})/1000`,
+              result: p.dutyTotalKw,
+            };
+            row.getCell(12).value = {
+              formula: `(SQRT(3)*$B$2*J${rMcp}*H${rMcp}*SQRT(MAX(0,1-F${rMcp}^2)))/1000`,
+              result: p.dutyTotalKvar,
+            };
+          }
+          // M: Duty kVA = vector sum
           row.getCell(13).value = {
             formula: `SQRT(K${rMcp}^2+L${rMcp}^2)`,
             result: p.dutyTotalKva,
           };
-          // N14: VFD kVA
+          // N: VFD kVA
           row.getCell(14).value = {
             formula: isVfd ? `M${rMcp}` : `0`,
             result: isVfd ? p.dutyTotalKva : 0,
@@ -270,10 +283,16 @@ export async function buildExcelWorkbook(
     const auxRowIdx = rMcp;
     rMcp++;
 
-    // MCP Subtotal Row
+    // MCP Subtotal Row (always vector sum kVA = SQRT(P^2+Q^2) in both modes)
     const totRow = wsMcp.getRow(rMcp);
     totRow.getCell(1).value = `รวม ${mcp.tag}`;
-    totRow.getCell(2).value = `กระแสออกแบบ วสท. บทที่ 6 = ${mcp.eitDesignAmpacityA.toFixed(1)} A | Main CB ${mcp.mainBreakerAT}AT`;
+    totRow.getCell(2).value = `Main CB ${mcp.mainBreakerAT}AT | EIT Ch.6 Design Amps =`;
+    totRow.getCell(9).value = isFormula
+      ? {
+          formula: `0.25*MAX(J${pumpStartRow}:J${pumpEndRow})+SUMPRODUCT(J${pumpStartRow}:J${pumpEndRow},H${pumpStartRow}:H${pumpEndRow})+1.25*J${auxRowIdx}`,
+          result: mcp.eitDesignAmpacityA,
+        }
+      : mcp.eitDesignAmpacityA;
     totRow.getCell(10).value = {
       formula: `IF(M${rMcp}=0,0,(M${rMcp}*1000)/(SQRT(3)*$B$2))`,
       result: mcp.runningCurrentA,
@@ -286,9 +305,10 @@ export async function buildExcelWorkbook(
       formula: `SUM(L${pumpStartRow}:L${auxRowIdx})`,
       result: mcp.runningKvar,
     };
-    totRow.getCell(13).value = isFormula
-      ? { formula: `SQRT(K${rMcp}^2+L${rMcp}^2)`, result: mcp.runningKva }
-      : { formula: `SUM(M${pumpStartRow}:M${auxRowIdx})`, result: mcp.runningKva };
+    totRow.getCell(13).value = {
+      formula: `SQRT(K${rMcp}^2+L${rMcp}^2)`,
+      result: mcp.runningKva,
+    };
     totRow.getCell(14).value = {
       formula: `SUM(N${pumpStartRow}:N${pumpEndRow})`,
       result: mcp.vfdDutyKva,
@@ -299,7 +319,7 @@ export async function buildExcelWorkbook(
     totRow.getCell(18).value = `VD ${mcp.feederCable.vdPercent.toFixed(2)}%`;
     totRow.getCell(19).value = statusLabelTh(mcp.status);
 
-    [10, 11, 12, 13, 14].forEach((c) => {
+    [9, 10, 11, 12, 13, 14].forEach((c) => {
       totRow.getCell(c).numFmt = '#,##0.00';
     });
     styleDataRow(totRow, true);
@@ -319,7 +339,7 @@ export async function buildExcelWorkbook(
   // =========================================================================
   // SHEET 5: 5_Lighting (Populate before MDB so MDB can reference Total kW)
   // =========================================================================
-  styleTitle(wsLight, 1, 'รายการคำนวณระบบแสงสว่าง (Lumen Method — วสท. / CIE)', 13);
+  styleTitle(wsLight, 1, 'รายการคำนวณระบบแสงสว่าง (Lumen Method — วสท. / CIE)', 15);
   const lHdr = wsLight.getRow(3);
   lHdr.values = [
     'ห้อง / พื้นที่',
@@ -332,9 +352,11 @@ export async function buildExcelWorkbook(
     'MF',
     'Target Lux',
     'Lumen/โคม',
-    'จำนวนโคม',
+    'โคมขั้นต่ำ (คำนวณ)',
+    'โคมจัดผัง (ใช้งาน)',
     'Lux เฉลี่ยจริง',
     'กำลังไฟรวม (W)',
+    'LPD (W/m²)',
   ];
   styleTableHeader(lHdr);
 
@@ -342,7 +364,7 @@ export async function buildExcelWorkbook(
   const lightStartRow = rLight;
   if (solution.lighting.rooms.length === 0) {
     const emptyR = wsLight.getRow(rLight);
-    emptyR.values = ['ไม่มีรายการห้องแสงสว่าง', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    emptyR.values = ['ไม่มีรายการห้องแสงสว่าง', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     styleDataRow(emptyR);
     rLight++;
   } else {
@@ -350,6 +372,13 @@ export async function buildExcelWorkbook(
       const rm = solution.lighting.rooms[i];
       const rmIn = project.lightingRooms[i];
       const row = wsLight.getRow(rLight);
+      const minFix = Math.max(
+        1,
+        Math.ceil(
+          (rmIn.targetLux * rm.areaM2) /
+            (Math.max(100, rmIn.lumensPerFixture) * rm.uf * rmIn.maintenanceFactor)
+        )
+      );
       row.getCell(1).value = rm.name;
       row.getCell(2).value = rmIn.widthM;
       row.getCell(3).value = rmIn.lengthM;
@@ -370,20 +399,24 @@ export async function buildExcelWorkbook(
       row.getCell(11).value = isFormula
         ? {
             formula: `IF(J${rLight}*G${rLight}*H${rLight}=0,0,ROUNDUP((I${rLight}*D${rLight})/(J${rLight}*G${rLight}*H${rLight}),0))`,
-            result: rm.requiredFixtures,
+            result: minFix,
           }
-        : rm.requiredFixtures;
-      row.getCell(12).value = isFormula
+        : minFix;
+      row.getCell(12).value = rm.requiredFixtures;
+      row.getCell(13).value = isFormula
         ? {
-            formula: `IF(D${rLight}=0,0,(K${rLight}*J${rLight}*G${rLight}*H${rLight})/D${rLight})`,
+            formula: `IF(D${rLight}=0,0,(L${rLight}*J${rLight}*G${rLight}*H${rLight})/D${rLight})`,
             result: rm.actualLux,
           }
         : rm.actualLux;
-      row.getCell(13).value = isFormula
-        ? { formula: `K${rLight}*${rmIn.wattsPerFixture}`, result: rm.totalWatts }
+      row.getCell(14).value = isFormula
+        ? { formula: `L${rLight}*${rmIn.wattsPerFixture}`, result: rm.totalWatts }
         : rm.totalWatts;
+      row.getCell(15).value = isFormula
+        ? { formula: `IF(D${rLight}=0,0,N${rLight}/D${rLight})`, result: rm.lpdWPerM2 }
+        : rm.lpdWPerM2;
 
-      [4, 6, 12, 13].forEach((c) => {
+      [4, 6, 13, 14, 15].forEach((c) => {
         row.getCell(c).numFmt = '#,##0.00';
       });
       styleDataRow(row);
@@ -394,20 +427,25 @@ export async function buildExcelWorkbook(
   const lTotRow = wsLight.getRow(rLight);
   lTotRow.getCell(1).value = 'รวมระบบแสงสว่างทั้งหมด';
   lTotRow.getCell(4).value = { formula: `SUM(D${lightStartRow}:D${lightEndRow})`, result: solution.lighting.totalAreaM2 };
-  lTotRow.getCell(11).value = { formula: `SUM(K${lightStartRow}:K${lightEndRow})`, result: solution.lighting.totalFixtures };
-  lTotRow.getCell(13).value = { formula: `SUM(M${lightStartRow}:M${lightEndRow})`, result: solution.lighting.totalWatts };
-  lTotRow.getCell(13).numFmt = '#,##0.00';
+  lTotRow.getCell(12).value = { formula: `SUM(L${lightStartRow}:L${lightEndRow})`, result: solution.lighting.totalFixtures };
+  lTotRow.getCell(14).value = { formula: `SUM(N${lightStartRow}:N${lightEndRow})`, result: solution.lighting.totalWatts };
+  lTotRow.getCell(15).value = {
+    formula: `IF(D${rLight}=0,0,N${rLight}/D${rLight})`,
+    result: solution.lighting.averageLpdWPerM2,
+  };
+  lTotRow.getCell(14).numFmt = '#,##0.00';
+  lTotRow.getCell(15).numFmt = '#,##0.00';
   styleDataRow(lTotRow, true);
 
   // Total kW row for clean cross-sheet reference
   const lKwRowIdx = rLight + 1;
   const lKwRow = wsLight.getRow(lKwRowIdx);
   lKwRow.getCell(1).value = 'รวมกำลังไฟฟ้าแสงสว่าง (kW)';
-  lKwRow.getCell(13).value = { formula: `M${rLight}/1000`, result: solution.lighting.totalKw };
-  lKwRow.getCell(13).numFmt = '#,##0.00';
+  lKwRow.getCell(14).value = { formula: `N${rLight}/1000`, result: solution.lighting.totalKw };
+  lKwRow.getCell(14).numFmt = '#,##0.00';
   styleDataRow(lKwRow, true);
-  const lightingTotalKwRef = `'5_Lighting'!M${lKwRowIdx}`;
-  setColWidths(wsLight, [30, 10, 10, 12, 10, 14, 9, 9, 12, 12, 12, 14, 15]);
+  const lightingTotalKwRef = `'5_Lighting'!N${lKwRowIdx}`;
+  setColWidths(wsLight, [30, 10, 10, 12, 10, 14, 9, 9, 12, 12, 15, 15, 14, 15, 12]);
 
   // =========================================================================
   // SHEET 1: 1_Summary_MDB
@@ -537,7 +575,15 @@ export async function buildExcelWorkbook(
     rMdb++;
   }
 
-  const mdbEndRow = Math.max(mdbStartRow, rMdb - 1);
+  // Guard against completely empty MDB (0 mcps and 0 additionalFeeders) to prevent circular SUM(D8:D8)
+  if (rMdb === mdbStartRow) {
+    const emptyMdbRow = wsMdb.getRow(rMdb);
+    emptyMdbRow.values = ['-', 'ไม่มีรายการฟีดเดอร์ในตู้ MDB', '3P', 0, 1, 0, 0, 0, 0, 0, 0, '-'];
+    styleDataRow(emptyMdbRow);
+    rMdb++;
+  }
+
+  const mdbEndRow = rMdb - 1;
   const mdbTotRowIdx = rMdb;
   const mdbTotRow = wsMdb.getRow(mdbTotRowIdx);
   mdbTotRow.getCell(1).value = 'รวมโหลดตู้ MDB';
@@ -545,9 +591,11 @@ export async function buildExcelWorkbook(
   mdbTotRow.getCell(4).value = { formula: `SUM(D${mdbStartRow}:D${mdbEndRow})`, result: solution.mdb.connectedKw };
   mdbTotRow.getCell(6).value = { formula: `SUM(F${mdbStartRow}:F${mdbEndRow})`, result: solution.mdb.demandKw };
   mdbTotRow.getCell(7).value = { formula: `SUM(G${mdbStartRow}:G${mdbEndRow})`, result: solution.mdb.demandKvar };
-  mdbTotRow.getCell(8).value = isFormula
-    ? { formula: `SQRT(F${mdbTotRowIdx}^2+G${mdbTotRowIdx}^2)`, result: solution.mdb.demandKva }
-    : { formula: `SUM(H${mdbStartRow}:H${mdbEndRow})`, result: solution.mdb.demandKva };
+  // Always use vector sum SQRT(P^2+Q^2) for apparent power kVA (never arithmetic SUM)
+  mdbTotRow.getCell(8).value = {
+    formula: `SQRT(F${mdbTotRowIdx}^2+G${mdbTotRowIdx}^2)`,
+    result: solution.mdb.demandKva,
+  };
   mdbTotRow.getCell(9).value = { formula: `SUM(I${mdbStartRow}:I${mdbEndRow})`, result: solution.mdb.totalVfdDutyKva };
   mdbTotRow.getCell(10).value = isFormula
     ? { formula: `IF(H${mdbTotRowIdx}=0,0,(H${mdbTotRowIdx}*1000)/(SQRT(3)*${vLL}))`, result: solution.mdb.demandCurrentA }
@@ -559,7 +607,7 @@ export async function buildExcelWorkbook(
   });
   styleDataRow(mdbTotRow, true);
 
-  // MDB Key Summary Block (Combined PF, Main CB, Busbar, Incoming Cable)
+  // MDB Key Summary Block (Combined PF, Design Amps with Spare%, Main CB, Busbar, Incoming Cable)
   const pfRowIdx = mdbTotRowIdx + 2;
   const pfRow = wsMdb.getRow(pfRowIdx);
   pfRow.getCell(1).value = 'Combined PF (ก่อน Cap Bank)';
@@ -567,9 +615,14 @@ export async function buildExcelWorkbook(
     ? { formula: `IF(H${mdbTotRowIdx}=0,1,MIN(1,F${mdbTotRowIdx}/H${mdbTotRowIdx}))`, result: solution.mdb.combinedPf }
     : solution.mdb.combinedPf;
   pfRow.getCell(2).numFmt = '0.000';
-  pfRow.getCell(4).value = 'Main Breaker MDB:';
-  pfRow.getCell(5).value = `${solution.mdb.mainBreakerType} ${solution.mdb.mainBreakerAT}AT / ${solution.mdb.recommendedIcKa}kA`;
-  wsMdb.mergeCells(pfRowIdx, 5, pfRowIdx, 8);
+  pfRow.getCell(4).value = 'กระแสออกแบบรวม Spare (A):';
+  pfRow.getCell(5).value = isFormula
+    ? { formula: `J${mdbTotRowIdx}*(1+H5/100)`, result: solution.mdb.spareAdjustedDesignA }
+    : solution.mdb.spareAdjustedDesignA;
+  pfRow.getCell(5).numFmt = '#,##0.00';
+  pfRow.getCell(7).value = 'Main Breaker MDB:';
+  pfRow.getCell(8).value = `${solution.mdb.mainBreakerType} ${solution.mdb.mainBreakerAT}AT / ${solution.mdb.recommendedIcKa}kA`;
+  wsMdb.mergeCells(pfRowIdx, 8, pfRowIdx, 12);
   styleDataRow(pfRow, true);
 
   const bbRowIdx = pfRowIdx + 1;
@@ -748,7 +801,7 @@ export async function buildExcelWorkbook(
     '0.000'
   );
   const pfTargetRow = addKvRow('Power Factor เป้าหมาย', solution.capacitor.targetPf, '-', 'ค่าแนะนำ 0.95', '0.000');
-  const reqKvarRow = addKvRow(
+  addKvRow(
     'kVAR ที่ต้องชดเชย (คำนวณ)',
     isFormula
       ? {
@@ -760,13 +813,22 @@ export async function buildExcelWorkbook(
     'สูตร Qc = P * (tan(acos(PF1)) - tan(acos(PF2)))',
     '#,##0.0'
   );
-  void reqKvarRow;
-  addKvRow('ชุด Capacitor Bank ที่เลือก', solution.capacitor.selectedKvar, 'kVAR', solution.capacitor.stepsLabel, '#,##0');
+  const capSelRow = addKvRow('ชุด Capacitor Bank ที่เลือก', solution.capacitor.selectedKvar, 'kVAR', solution.capacitor.stepsLabel, '#,##0');
+  const capIcRow = addKvRow(
+    'กระแสพิกัด Capacitor Bank (Ic)',
+    isFormula
+      ? { formula: `(B${capSelRow}*1000)/(SQRT(3)*${vLL})`, result: solution.capacitor.ratedCurrentA }
+      : solution.capacitor.ratedCurrentA,
+    'A',
+    'กระแสออกแบบ วสท. (1.35×Ic)',
+    '#,##0.00'
+  );
   addKvRow(
-    'Main CB & สายป้อน Cap Bank (1.35×Ic)',
-    solution.capacitor.breakerAT,
-    'AT',
-    solution.capacitor.selectedKvar > 0 ? solution.capacitor.cable.cableSpecText : '-'
+    'กระแสออกแบบ Cap Bank (1.35×Ic)',
+    isFormula ? { formula: `B${capIcRow}*1.35`, result: solution.capacitor.designCurrentA } : solution.capacitor.designCurrentA,
+    'A',
+    `Main CB ${solution.capacitor.breakerAT} AT | ${solution.capacitor.selectedKvar > 0 ? solution.capacitor.cable.cableSpecText : '-'}`,
+    '#,##0.00'
   );
   addKvRow(
     'สัดส่วนโหลด VFD/VSD (% ของพิกัดระบบ)',
