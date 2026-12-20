@@ -6,6 +6,8 @@ import { MdbBusbarView } from './components/project/MdbBusbarView';
 import { TransformerCapIscView } from './components/project/TransformerCapIscView';
 import { LightingView } from './components/project/LightingView';
 import { MasterCableScheduleView } from './components/project/MasterCableScheduleView';
+import { QuickCalculatorsView } from './components/quick/QuickCalculatorsView';
+import { ReportExportView } from './components/report/ReportExportView';
 
 function ActiveView() {
   const { activeTab } = useProject();
@@ -20,6 +22,14 @@ function ActiveView() {
       return <LightingView />;
     case 'cables':
       return <MasterCableScheduleView />;
+    case 'report':
+      return <ReportExportView />;
+    case 'quick_cable':
+    case 'quick_conduit':
+    case 'quick_pump':
+    case 'quick_tx':
+    case 'quick_lighting':
+      return <QuickCalculatorsView mode={activeTab} />;
     case 'overview':
     default:
       return <OverviewView />;
